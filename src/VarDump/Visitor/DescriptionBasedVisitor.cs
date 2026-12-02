@@ -12,6 +12,7 @@ internal sealed class DescriptionBasedVisitor : ISpecificVisitor
     private readonly IObjectDescriptor _objectDescriptor;
     private readonly DumpOptions _options;
     private readonly ObjectDescriptionWriter _descriptionWriter;
+    private readonly ObjectConstructorBinder _constructorBinder;
 
     public DescriptionBasedVisitor(ICodeWriter codeWriter,
         INextDepthVisitor nextDepthVisitor,
@@ -19,13 +20,18 @@ internal sealed class DescriptionBasedVisitor : ISpecificVisitor
     {
         _codeWriter = codeWriter;
         _options = options;
+        if (options.ConstructorBinding != ConstructorBindingMode.Disabled)
+        {
+            _constructorBinder = new ObjectConstructorBinder(options.ConstructorBinding);
+        }
 
         _objectDescriptor = new CachingObjectPropertiesDescriptor(
             new ObjectPropertiesDescriptor(
                 options.GetPropertiesBindingFlags,
                 options.IgnoreReadonlyProperties,
                 includeReadonlyCollectionInitializers: codeWriter.SupportsReadonlyCollectionInitializers
-                                                       && options.CollectionLiteralStyle == CollectionLiteralStyle.Initializer));
+                                                       && options.CollectionLiteralStyle == CollectionLiteralStyle.Initializer,
+                constructorBinder: _constructorBinder));
 
         if (options.GetFieldsBindingFlags != null)
         {
@@ -52,6 +58,7 @@ internal sealed class DescriptionBasedVisitor : ISpecificVisitor
         {
             var objectDescription = _objectDescriptor.GetObjectDescription(o, objectType);
             objectDescription.Type ??= objectType;
+            _constructorBinder?.Bind(objectDescription, objectType);
             _descriptionWriter.Write(objectDescription, context, _options);
         }
         finally

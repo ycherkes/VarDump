@@ -16,7 +16,7 @@ internal sealed class RecordVisitor(
 
     public bool IsSuitableFor(object obj, Type objectType)
     {
-        return objectType.IsRecord();
+        return options.ConstructorBinding == ConstructorBindingMode.Disabled && objectType.IsRecord();
     }
 
     public void ConfigureOptions(Action<DumpOptions> configure)

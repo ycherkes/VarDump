@@ -15,9 +15,17 @@ public sealed record PropertyDescription : MemberDescription
         _instance = instance;
     }
 
-    protected override object GetValueCore() => ReflectionUtils.GetValue(_propertyInfo, _instance);
+    protected override object GetValueCore()
+    {
+        var value = ReflectionUtils.GetValue(_propertyInfo, _instance, out var error);
+        ValueReadFailed = error != null;
+        return value;
+    }
     
     public bool CanWrite { get; set; }
+    internal PropertyInfo PropertyInfo => _propertyInfo;
+    internal bool IsConstructorArgumentOnly { get; set; }
+    internal bool ValueReadFailed { get; private set; }
     public override string Name { get; set; }
     public override ReflectionType ReflectionType => ReflectionType.Property;
     public override Type Type { get; set; }

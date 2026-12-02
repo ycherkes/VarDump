@@ -93,8 +93,7 @@ public class ConstructorBindingSpec
         {
             Condition = property => property.Name != nameof(ImmutableMoney.Currency)
         });
-        var error = Assert.Throws<InvalidOperationException>(() => new CSharpDumper(options).Dump(new ImmutableMoney("EUR", 12)));
-        Assert.Contains("parameter 'currency'", error.Message);
+        AssertDiagnostic(new ImmutableMoney("EUR", 12), "parameter 'currency'", options);
     }
 
     [Fact]
@@ -117,22 +116,52 @@ public class ConstructorBindingSpec
     [Fact]
     public void ReportsMissingArgumentsAndUnsupportedOverloads()
     {
-        var dumper = new CSharpDumper(CreateOptions());
-        var missing = Assert.Throws<InvalidOperationException>(() => dumper.Dump(new UnmappedEntity(42)));
-        Assert.Contains(nameof(UnmappedEntity), missing.Message);
-        Assert.Contains("parameter 'key'", missing.Message);
-        Assert.Contains("multiple public constructors", Assert.Throws<InvalidOperationException>(
-            () => dumper.Dump(new OverloadedEntity(42))).Message);
-        Assert.Contains("no public instance constructor", Assert.Throws<InvalidOperationException>(
-            () => dumper.Dump(FactoryEntity.Create())).Message);
+        AssertDiagnostic(new UnmappedEntity(42), "parameter 'key'");
+        AssertDiagnostic(new OverloadedEntity(42), "multiple public constructors");
+        AssertDiagnostic(FactoryEntity.Create(), "no public instance constructor");
     }
 
     [Fact]
     public void ReportsAnUnreadableConstructorValue()
     {
-        var error = Assert.Throws<InvalidOperationException>(() => new CSharpDumper(CreateOptions()).Dump(new ThrowingGetter("secret")));
-        Assert.Contains("property 'Value' did not provide a usable value", error.Message);
-        Assert.DoesNotContain("secret", error.Message);
+        var value = new ThrowingGetter("secret");
+        var options = CreateOptions();
+        AssertDiagnostic(value, "property 'Value' did not provide a usable value", options);
+        Assert.DoesNotContain("secret", new CSharpDumper(options).Dump(value));
+        Assert.DoesNotContain("secret", new VisualBasicDumper(options).Dump(value));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DiagnosticUsesATypedDefaultAndKeepsLaterArguments(bool visualBasic)
+    {
+        var options = CreateOptions();
+        var value = new Envelope(new UnmappedEntity(42), 7);
+        var restored = Recreate(value, options, visualBasic);
+        Assert.Null(restored.Entity);
+        Assert.Equal(7, restored.Sequence);
+
+        var structValue = Recreate(new UnmappedId(42), options, visualBasic);
+        Assert.Equal(0, structValue.Value);
+    }
+
+    [Fact]
+    public void StreamsTheDiagnosticIntoTheDump()
+    {
+        var options = CreateOptions();
+        options.GenerateVariableInitializer = true;
+        var value = new UnmappedEntity(42);
+        var dumpers = new IDumper[] { new CSharpDumper(options), new VisualBasicDumper(options) };
+
+        foreach (var dumper in dumpers)
+        {
+            using var writer = new StringWriter();
+            dumper.Dump(value, writer);
+            var output = writer.ToString();
+            Assert.Contains("parameter 'key'", output);
+            Assert.Equal(dumper.Dump(value), output);
+        }
     }
 
 #if NET10_0_OR_GREATER
@@ -140,17 +169,34 @@ public class ConstructorBindingSpec
     public void ReportsWhenABoundPropertyStillRequiresAnInitializer()
     {
         var value = new RequiredEntity(42) { Id = 42 };
-        var error = Assert.Throws<InvalidOperationException>(() => new CSharpDumper(CreateOptions()).Dump(value));
-        Assert.Contains("property 'Id' must also be assigned", error.Message);
+        AssertDiagnostic(value, "property 'Id' must also be assigned");
     }
 #endif
 
     private static DumpOptions CreateOptions() => new()
     {
-        ConstructorBinding = ConstructorBindingMode.Strict,
+        ConstructorBinding = ConstructorBindingMode.WithDiagnostics,
         GenerateVariableInitializer = false,
         TypeNamePolicy = TypeNamingPolicy.NestedQualified
     };
+
+    private static void AssertDiagnostic(object value, string reason, DumpOptions options = null)
+    {
+        options ??= CreateOptions();
+        const string diagnostic = "Cannot bind a constructor";
+        var outputs = new[]
+        {
+            new CSharpDumper(options).Dump(value),
+            new VisualBasicDumper(options).Dump(value)
+        };
+        Assert.Contains("// " + diagnostic, outputs[0]);
+        Assert.Contains("'" + diagnostic, outputs[1]);
+        foreach (var output in outputs)
+        {
+            Assert.Contains(value.GetType().Name, output);
+            Assert.Contains(reason, output);
+        }
+    }
 
     private static void AssertRoundTrips<T, TState>(T value, Func<T, TState> state, DumpOptions options = null)
     {
@@ -251,6 +297,17 @@ public class ConstructorBindingSpec
     public sealed class UnmappedEntity(int key)
     {
         public int Id { get; } = key;
+    }
+
+    public sealed class Envelope(UnmappedEntity entity, int sequence)
+    {
+        public UnmappedEntity Entity { get; } = entity;
+        public int Sequence { get; } = sequence;
+    }
+
+    public readonly struct UnmappedId(int key)
+    {
+        public int Value { get; } = key;
     }
 
     public sealed class PartiallyMappedEntity(int id, string title)

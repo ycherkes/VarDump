@@ -9,6 +9,6 @@ public enum ConstructorBindingMode
     /// <summary>Bind an unambiguous public constructor, falling back to an object initializer when binding fails.</summary>
     WhenPossible,
 
-    /// <summary>Throw when constructor arguments are needed and cannot be inferred.</summary>
-    Strict
+    /// <summary>Write a diagnostic comment and a default value when constructor arguments cannot be inferred.</summary>
+    WithDiagnostics
 }

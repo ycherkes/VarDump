@@ -6,7 +6,7 @@ using VarDump.CodeDom.Common;
 
 namespace VarDump.Visitor.Descriptors.Implementation;
 
-internal sealed class ObjectConstructorBinder(ConstructorBindingMode mode)
+internal sealed class ObjectConstructorBinder
 {
     private readonly Dictionary<Type, BindingPlan> _plans = [];
 
@@ -16,7 +16,7 @@ internal sealed class ObjectConstructorBinder(ConstructorBindingMode mode)
                GetPlan(type).Parameters.Any(parameter => Matches(parameter, property.Name, property.PropertyType));
     }
 
-    public void Bind(IObjectDescription description, Type type)
+    public string Bind(IObjectDescription description, Type type)
     {
         var plan = GetPlan(type);
         var explicitArguments = description.ConstructorArguments.ToArray();
@@ -26,16 +26,10 @@ internal sealed class ObjectConstructorBinder(ConstructorBindingMode mode)
         description.Properties = properties.Where(property => !property.IsConstructorArgumentOnly);
 
         if (explicitArguments.Length > 0 || !IsSameType(description.Type, plan.Type))
-            return;
+            return null;
 
-        if (plan.Failure != null)
-        {
-            ReportFailure(type, plan.Failure);
-            return;
-        }
-
-        if (plan.Parameters.Length == 0)
-            return;
+        if (plan.Failure != null || plan.Parameters.Length == 0)
+            return plan.Failure;
 
         // Materialize once so middleware filters and replacements also apply to argument values.
         var describedProperties = properties.ToArray();
@@ -49,15 +43,13 @@ internal sealed class ObjectConstructorBinder(ConstructorBindingMode mode)
                 Matches(parameter, property.Name, property.Type)).Take(2).ToArray();
             if (matches.Length != 1)
             {
-                ReportFailure(type, $"parameter '{parameter.Name}' ({parameter.ParameterType}) needs exactly one matching public readable instance property.");
-                return;
+                return $"parameter '{parameter.Name}' ({parameter.ParameterType}) needs exactly one matching public readable instance property.";
             }
 
             var property = matches[0];
             if (!plan.SetsRequiredMembers && HasAttribute(property.PropertyInfo, "System.Runtime.CompilerServices.RequiredMemberAttribute"))
             {
-                ReportFailure(type, $"property '{property.Name}' must also be assigned in an initializer because the constructor does not set required members.");
-                return;
+                return $"property '{property.Name}' must also be assigned in an initializer because the constructor does not set required members.";
             }
 
             boundProperties[index] = property;
@@ -71,8 +63,7 @@ internal sealed class ObjectConstructorBinder(ConstructorBindingMode mode)
             var value = property.Value;
             if (property.ValueReadFailed || !IsArgumentValue(parameter.ParameterType, value))
             {
-                ReportFailure(type, $"property '{property.Name}' did not provide a usable value for parameter '{parameter.Name}'.");
-                return;
+                return $"property '{property.Name}' did not provide a usable value for parameter '{parameter.Name}'.";
             }
 
             arguments[index] = new ConstructorArgumentDescription
@@ -85,6 +76,7 @@ internal sealed class ObjectConstructorBinder(ConstructorBindingMode mode)
 
         description.ConstructorArguments = arguments;
         description.Properties = description.Properties.Where(property => !boundProperties.Any(bound => ReferenceEquals(bound, property)));
+        return null;
     }
 
     private BindingPlan GetPlan(Type type)
@@ -112,15 +104,6 @@ internal sealed class ObjectConstructorBinder(ConstructorBindingMode mode)
 
         _plans.Add(type, plan);
         return plan;
-    }
-
-    private void ReportFailure(Type type, string reason)
-    {
-        if (mode == ConstructorBindingMode.Strict)
-        {
-            throw new InvalidOperationException(
-                $"Cannot bind a constructor for '{type}': {reason} Configure a descriptor or a known object visitor for this type.");
-        }
     }
 
     private static bool IsPublicInstanceProperty(PropertyInfo property)

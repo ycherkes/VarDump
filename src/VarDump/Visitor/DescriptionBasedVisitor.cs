@@ -22,7 +22,7 @@ internal sealed class DescriptionBasedVisitor : ISpecificVisitor
         _options = options;
         if (options.ConstructorBinding != ConstructorBindingMode.Disabled)
         {
-            _constructorBinder = new ObjectConstructorBinder(options.ConstructorBinding);
+            _constructorBinder = new ObjectConstructorBinder();
         }
 
         _objectDescriptor = new CachingObjectPropertiesDescriptor(
@@ -58,7 +58,19 @@ internal sealed class DescriptionBasedVisitor : ISpecificVisitor
         {
             var objectDescription = _objectDescriptor.GetObjectDescription(o, objectType);
             objectDescription.Type ??= objectType;
-            _constructorBinder?.Bind(objectDescription, objectType);
+            var bindingFailure = _constructorBinder?.Bind(objectDescription, objectType);
+            if (bindingFailure != null && _options.ConstructorBinding == ConstructorBindingMode.WithDiagnostics)
+            {
+                var type = objectDescription.Type;
+                _codeWriter.WriteCast(type, () =>
+                {
+                    // Terminate the comment before writing the value so later arguments and members can still be emitted.
+                    _codeWriter.WriteComment($"Cannot bind a constructor for '{objectType}': {bindingFailure}", noNewLine: false);
+                    _codeWriter.WriteDefaultValue(type);
+                });
+                return;
+            }
+
             _descriptionWriter.Write(objectDescription, context, _options);
         }
         finally

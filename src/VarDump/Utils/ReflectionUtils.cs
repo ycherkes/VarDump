@@ -449,13 +449,18 @@ internal static class ReflectionUtils
     }
 
     public static object GetValue(PropertyInfo propertyInfo, object instance)
+        => GetValue(propertyInfo, instance, out _);
+
+    internal static object GetValue(PropertyInfo propertyInfo, object instance, out Exception error)
     {
         try
         {
+            error = null;
             return propertyInfo.GetValue(instance);
         }
         catch (Exception exception)
         {
+            error = exception;
             return exception.ToString();
         }
     }

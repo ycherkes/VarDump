@@ -9,7 +9,8 @@ namespace VarDump.Visitor.Descriptors.Implementation;
 internal sealed class ObjectPropertiesDescriptor(
     BindingFlags getPropertiesBindingFlags,
     bool writablePropertiesOnly,
-    bool includeReadonlyCollectionInitializers = false)
+    bool includeReadonlyCollectionInitializers = false,
+    ObjectConstructorBinder constructorBinder = null)
     : IObjectDescriptor
 {
     public IObjectDescription GetObjectDescription(object @object, Type objectType)
@@ -36,6 +37,7 @@ internal sealed class ObjectPropertiesDescriptor(
         return new PropertyDescription(property.PropertyInfo, @object)
         {
             CanWrite = property.CanWrite,
+            IsConstructorArgumentOnly = property.IsConstructorArgumentOnly,
             DefaultValueAttributeValue = property.DefaultValueAttributeValue,
             Name = property.Name,
             Type = property.Type
@@ -52,9 +54,13 @@ internal sealed class ObjectPropertiesDescriptor(
             var canPopulate = includeReadonlyCollectionInitializers
                               && property.PropertyType.CanPopulateCollectionInitializer();
 
-            if (!property.CanRead ||
-                (canWrite || canPopulate || !writablePropertiesOnly) == false ||
-                ReflectionUtils.IsIndexer(property))
+            if (!property.CanRead || ReflectionUtils.IsIndexer(property))
+            {
+                continue;
+            }
+
+            var argumentOnly = writablePropertiesOnly && !canWrite && !canPopulate;
+            if (argumentOnly && constructorBinder?.IsCandidate(objectType, property) != true)
             {
                 continue;
             }
@@ -64,6 +70,7 @@ internal sealed class ObjectPropertiesDescriptor(
                 property.Name,
                 property.PropertyType,
                 canWrite,
+                argumentOnly,
                 property.GetCustomAttribute<DefaultValueAttribute>()?.Value));
         }
 
@@ -101,12 +108,14 @@ internal sealed class ObjectPropertiesDescriptor(
         string name,
         Type type,
         bool canWrite,
+        bool isConstructorArgumentOnly,
         object defaultValueAttributeValue)
     {
         public PropertyInfo PropertyInfo { get; } = propertyInfo;
         public string Name { get; } = name;
         public Type Type { get; } = type;
         public bool CanWrite { get; } = canWrite;
+        public bool IsConstructorArgumentOnly { get; } = isConstructorArgumentOnly;
         public object DefaultValueAttributeValue { get; } = defaultValueAttributeValue;
     }
 }

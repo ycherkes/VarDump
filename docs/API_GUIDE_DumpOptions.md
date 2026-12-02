@@ -33,6 +33,7 @@ var text = dumper.Dump(new { Name = "Nick", Age = 23, Tags = new[] { "a", "b" } 
 | --- | --- | --- | --- | --- |
 | `CollectionLiteralStyle` | `CollectionLiteralStyle` | `CollectionLiteralStyle.Initializer` | Controls C# collection literal emission style. | Enum values: `Initializer` emits `new [] { ... }`; `Expression` emits `[ ... ]` (when supported). |
 | `ConfigureKnownObjects` | `Action<IKnownObjectsCollection, INextDepthVisitor, DumpOptions, ICodeWriter>` | `null` | Lets you register/replace known object visitors. | Use to call `knownObjects.Add(...)` with custom `IKnownObjectVisitor` implementations. |
+| `ConstructorBinding` | `ConstructorBindingMode` | `Disabled` | Infers public constructor arguments for ordinary objects in C# and Visual Basic. | `WhenPossible` falls back to the ordinary object initializer. `WithDiagnostics` writes a comment and a typed default when binding fails. |
 | `DateKind` | `DateKind` | `DateKind.Original` | Controls date kind behavior in dumped `DateTime` values. | Enum values: `DateKind.Original` keeps original kind/value; `DateKind.ConvertToUtc` converts to UTC before dump. |
 | `DateTimeInstantiation` | `DateTimeInstantiation` | `DateTimeInstantiation.Parse` | Controls how `DateTime` instances are emitted in code. | Enum values: `DateTimeInstantiation.Parse` emits parse-style construction; `DateTimeInstantiation.New` emits constructor-style creation. |
 | `Descriptors` | `List<IObjectDescriptorMiddleware>` | empty list | Middleware pipeline for object description customization. | Add descriptor middleware (for example replacers/maskers) to transform values before writing. |
@@ -55,6 +56,35 @@ var text = dumper.Dump(new { Name = "Nick", Age = 23, Tags = new[] { "a", "b" } 
 | `UseNamedArgumentsInConstructors` | `bool` | `false` | Uses named constructor arguments in emitted code where supported. | Example: `new Regex(pattern: "\\d+", options: RegexOptions.IgnoreCase)` instead of positional arguments. |
 | `UsePredefinedConstants` | `bool` | `true` | Uses predefined constants where possible. | Example: emits `int.MaxValue` instead of `2147483647` when applicable. |
 | `UsePredefinedMethods` | `bool` | `true` | Enables method-based output for known types that support it (currently `TimeSpan`). | For `TimeSpan`, `true` can emit `TimeSpan.FromSeconds(5)` / `FromHours(3)` / `FromTicks(...)`; `false` falls back to `TimeSpan.ParseExact(...)` (default) or `new TimeSpan(...)` when `DateTimeInstantiation = New`. |
+
+### Constructor binding
+
+Set `ConstructorBinding = ConstructorBindingMode.WithDiagnostics` to generate constructor calls for immutable models and see binding failures in the dump. For example, `Money(decimal amount, string currency)` binds to readable public instance properties named `Amount` and `Currency`.
+
+```csharp
+var dumper = new CSharpDumper(new DumpOptions
+{
+    ConstructorBinding = ConstructorBindingMode.WithDiagnostics,
+    UseNamedArgumentsInConstructors = true
+});
+
+var source = dumper.Dump(new Money(12.50m, "EUR"));
+// var money = new Money(amount: 12.50m, currency: "EUR");
+
+public sealed class Money(decimal amount, string currency)
+{
+    public decimal Amount { get; } = amount;
+    public string Currency { get; } = currency;
+}
+```
+
+VarDump uses a public parameterless constructor when one exists. Otherwise binding requires exactly one public constructor and one readable property of the same type for each parameter, including optional parameters. Names are matched case-insensitively. Bound values are emitted even when they are null or default. Remaining properties follow the ordinary initializer rules.
+
+If a bound property is declared `required`, its constructor needs `[SetsRequiredMembers]` for automatic binding.
+
+Property filters and replacements apply before binding. Explicit constructor arguments supplied by descriptor middleware take precedence. For static factories or models that need custom restoration logic, use a [known object visitor](API_GUIDE_Extensibility.md#known-object-visitors).
+
+With `WithDiagnostics`, VarDump replaces the affected value with a typed default and writes the reason in a source comment. The surrounding dump continues. State held only in private fields or modified by domain methods needs an explicit restoration path.
 
 ### Binding flags quick guide
 

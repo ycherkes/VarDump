@@ -18,6 +18,12 @@ public class DumpOptions
     public Action<IKnownObjectsCollection, INextDepthVisitor, DumpOptions, ICodeWriter> ConfigureKnownObjects { get; set; }
 
     /// <summary>
+    /// Infer constructor arguments from matching public instance properties. The default is
+    /// <see cref="ConstructorBindingMode.Disabled"/>.
+    /// </summary>
+    public ConstructorBindingMode ConstructorBinding { get; set; }
+
+    /// <summary>
     /// The kind of date to output when dumping, default is <see cref="DateKind.Original"/>.
     /// </summary>
     public DateKind DateKind { get; set; } = DateKind.Original;
@@ -149,6 +155,7 @@ public class DumpOptions
         {
             CollectionLiteralStyle = CollectionLiteralStyle,
             ConfigureKnownObjects = ConfigureKnownObjects,
+            ConstructorBinding = ConstructorBinding,
             DateKind = DateKind,
             DateTimeInstantiation = DateTimeInstantiation,
             Descriptors = Descriptors?.ToList() ?? [],
